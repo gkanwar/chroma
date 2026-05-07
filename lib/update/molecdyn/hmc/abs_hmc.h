@@ -277,10 +277,10 @@ namespace Chroma
       END_CODE();
     }
     
-  protected:
     // Get at the Exact Hamiltonian
     virtual AbsHamiltonian<P,Q>& getMCHamiltonian(void) = 0;
     
+  protected:
     // Get at the TopLevelIntegrator
     virtual AbsMDIntegrator<P,Q>& getMDIntegrator(void)  = 0;
     

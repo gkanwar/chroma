@@ -256,11 +256,36 @@ namespace Chroma
     END_CODE();
   }
 
+  void measDeriv(
+    const GaugeFieldState& s,
+    multi1d<LatticeColorMatrix>& deriv,
+    AbsHMCTrj<multi1d<LatticeColorMatrix>,
+              multi1d<LatticeColorMatrix> >& theHMCTrj)
+  {
+    // typedef multi1d<LatticeColorMatrix>  P;
+    // typedef multi1d<LatticeColorMatrix>  Q;
+    // Handle< GaugeState<P,Q> > state(S_g.createState(u));
+    // S_g.deriv(f, state);
+    LatColMatHMCTrj& hmcTrj= dynamic_cast<LatColMatHMCTrj&>(theHMCTrj);
+    const ExactHamiltonian& H_MC = dynamic_cast<const ExactHamiltonian&>(
+        hmcTrj.getMCHamiltonian());
+    int num_terms = H_MC.monomials.size();
+    if (num_terms > 0) {
+      H_MC.monomials[0]->dsdq(deriv, s);
+    }
+    for (int i = 0; i < num_terms; ++i) {
+	  multi1d<LatticeColorMatrix> deriv_i(Nd);
+      H_MC.monomials[i]->dsdq(deriv_i, s);
+      deriv += deriv_i;
+    }
+  }
+
   template<typename UpdateParams>
   void saveState(const UpdateParams& update_params, 
 		 MCControl& mc_control,
 		 unsigned long update_no,
-		const multi1d<LatticeColorMatrix>& u) {
+         const multi1d<LatticeColorMatrix>& u,
+         const multi1d<LatticeColorMatrix>& deriv) {
     // Do nothing
   }
 
@@ -269,7 +294,8 @@ namespace Chroma
   void saveState(const HMCTrjParams& update_params, 
 		 MCControl& mc_control,
 		 unsigned long update_no,
-		 const multi1d<LatticeColorMatrix>& u)
+         const multi1d<LatticeColorMatrix>& u,
+         const multi1d<LatticeColorMatrix>& deriv)
   {
     START_CODE();
     
@@ -279,7 +305,10 @@ namespace Chroma
     
     std::ostringstream restart_config_filename;
     restart_config_filename << mc_control.save_prefix << "_cfg_" << update_no << ".lime";
-      
+
+    std::ostringstream deriv_filename;
+    deriv_filename << mc_control.save_prefix << "_deriv_" << update_no << ".lime";
+
     XMLBufferWriter restart_data_buffer;
 
     
@@ -337,6 +366,10 @@ namespace Chroma
 	       p_new.save_volfmt,
 	       p_new.save_pario);    
 
+    // Save the deriv
+    writeGauge(
+        file_xml, restart_data_buffer, deriv, deriv_filename.str(),
+        p_new.save_volfmt, p_new.save_pario);
 
     // Write a restart DATA file from the buffer XML 
     // Do this after the config is written, so that if the cfg
@@ -363,6 +396,7 @@ namespace Chroma
 
   template<typename UpdateParams>
   void doHMC(multi1d<LatticeColorMatrix>& u,
+	     multi1d<LatticeColorMatrix>& deriv,
 	     AbsHMCTrj<multi1d<LatticeColorMatrix>,
 	               multi1d<LatticeColorMatrix> >& theHMCTrj,
 	     MCControl& mc_control, 
@@ -639,8 +673,11 @@ namespace Chroma
 	  swatch.reset();
 	  swatch.start();
 
+      // Measure action deriv
+      measDeriv(gauge_state, deriv, theHMCTrj);
+
 	  // Save state
-	  saveState<UpdateParams>(update_params, mc_control, cur_update, gauge_state.getQ());
+	  saveState<UpdateParams>(update_params, mc_control, cur_update, gauge_state.getQ(), deriv);
 
 	  swatch.stop();
 	  QDPIO::cout << "After saving state: time= "
@@ -655,8 +692,11 @@ namespace Chroma
 	pop(xml_out); // pop("elem");
       }   
       
+      // Measure action deriv
+      measDeriv(gauge_state, deriv, theHMCTrj);
+
       // Save state
-      saveState<UpdateParams>(update_params, mc_control, cur_update, gauge_state.getQ());
+      saveState<UpdateParams>(update_params, mc_control, cur_update, gauge_state.getQ(), deriv);
       
       pop(xml_log); // pop("MCUpdates")
       pop(xml_out); // pop("MCUpdates")
@@ -826,6 +866,9 @@ int main(int argc, char *argv[])
     QDP_abort(1);
   }
 
+  // Allocate the deriv field
+  multi1d<LatticeColorMatrix> deriv(Nd);
+  deriv.resize(Nd);
   
   // Set up the monomials
   try { 
@@ -883,7 +926,7 @@ int main(int argc, char *argv[])
   
   // Run
   try { 
-    doHMC<HMCTrjParams>(u, theHMCTrj, mc_control, trj_params, the_measurements);
+    doHMC<HMCTrjParams>(u, deriv, theHMCTrj, mc_control, trj_params, the_measurements);
   } 
   catch(std::bad_cast) 
   {

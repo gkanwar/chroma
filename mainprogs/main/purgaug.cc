@@ -248,13 +248,13 @@ namespace Chroma
 
   void measDeriv(
     const multi1d<LatticeColorMatrix>& u,
-    multi1d<LatticeColorMatrix>& f,
+    multi1d<LatticeColorMatrix>& deriv,
     const LinearGaugeAction& S_g)
   {
     typedef multi1d<LatticeColorMatrix>  P;
     typedef multi1d<LatticeColorMatrix>  Q;
     Handle< GaugeState<P,Q> > state(S_g.createState(u));
-    S_g.deriv(f, state);
+    S_g.deriv(deriv, state);
   }
 
 

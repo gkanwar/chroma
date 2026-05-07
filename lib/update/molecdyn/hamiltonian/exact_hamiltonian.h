@@ -137,16 +137,15 @@ namespace Chroma
       return PE;
     }
 
-  private:
     //! Convenience 
     typedef ExactMonomial< multi1d<LatticeColorMatrix>, 
 			           multi1d<LatticeColorMatrix> >  ExactMon;
+    multi1d< Handle<ExactMon> >  monomials;
+
+  private:
 
     //! This creates the hamiltonian. It is similar to the 
     void create(const multi1d<std::string>& monomial_ids);
-    
-
-    multi1d< Handle<ExactMon> >  monomials;
 
     
   };
