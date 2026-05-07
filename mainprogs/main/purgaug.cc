@@ -7,7 +7,7 @@
 
 using namespace Chroma;
 
-namespace Chroma 
+namespace Chroma
 {
 
   //! Holds gauge action
@@ -46,12 +46,12 @@ namespace Chroma
   //! Reader
   void read(XMLReader& xml, const std::string& path, HBParams& p)
   {
-    try { 
+    try {
       XMLReader paramtop(xml, path);
       read(paramtop, "NmaxHB", p.NmaxHB);
       read(paramtop, "nOver", p.nOver);
     }
-    catch(const std::string& e ) { 
+    catch(const std::string& e ) {
       QDPIO::cerr << "Caught Exception reading HBParams: " << e << std::endl;
       QDP_abort(1);
     }
@@ -70,7 +70,7 @@ namespace Chroma
 
 
   //! Params controlling running of monte carlo
-  struct MCControl 
+  struct MCControl
   {
     QDP::Seed rng_seed;
     unsigned long start_update_num;
@@ -82,9 +82,9 @@ namespace Chroma
     QDP_volfmt_t  save_volfmt;
   };
 
-  void read(XMLReader& xml, const std::string& path, MCControl& p) 
+  void read(XMLReader& xml, const std::string& path, MCControl& p)
   {
-    try { 
+    try {
       XMLReader paramtop(xml, path);
       read(paramtop, "./RNG", p.rng_seed);
       read(paramtop, "./StartUpdateNum", p.start_update_num);
@@ -98,13 +98,13 @@ namespace Chroma
       if (p.n_updates_this_run % p.save_interval != 0)
 	throw std::string("UpdateThisRun not a multiple of SaveInterval");
     }
-    catch(const std::string& e ) { 
+    catch(const std::string& e ) {
       QDPIO::cerr << "Caught Exception reading MCControl: " << e << std::endl;
       QDP_abort(1);
     }
   }
 
-  void write(XMLWriter& xml, const std::string& path, const MCControl& p) 
+  void write(XMLWriter& xml, const std::string& path, const MCControl& p)
   {
     push(xml, path);
 
@@ -122,8 +122,8 @@ namespace Chroma
 
 
   //! Holds params for Heat-bath
-  struct HBItrParams 
-  { 
+  struct HBItrParams
+  {
     multi1d<int> nrow;
 
     HBGauge   hb_gaugeact;    /*!< This is polymorphic */
@@ -140,23 +140,23 @@ namespace Chroma
   }
 
 
-  void read(XMLReader& xml, const std::string& path, HBItrParams& p) 
+  void read(XMLReader& xml, const std::string& path, HBItrParams& p)
   {
     try {
       XMLReader paramtop(xml, path);
-      
+
       read(paramtop, "nrow", p.nrow);
       read(paramtop, "GaugeAction", p.hb_gaugeact);
       read(paramtop, "HBParams", p.hb_params);
     }
-    catch( const std::string& e ) { 
+    catch( const std::string& e ) {
       QDPIO::cerr << "Error reading HBItrParams XML : " << e << std::endl;
       QDP_abort(1);
     }
   }
 
   //! Main struct from input params and output restarts
-  struct HBControl 
+  struct HBControl
   {
     HBItrParams   hbitr_params;
     MCControl     mc_control;
@@ -166,7 +166,7 @@ namespace Chroma
 
 
   //! Reader
-  void read(XMLReader& xml_in, const std::string& path, HBControl& p) 
+  void read(XMLReader& xml_in, const std::string& path, HBControl& p)
   {
     try {
       XMLReader paramtop(xml_in, path);
@@ -181,7 +181,7 @@ namespace Chroma
 	pop(dummy); // InlineMeasurements
 	p.inline_measurement_xml = dummy.printCurrentContext();
       }
-      else 
+      else
       {
 	XMLReader measurements_xml(paramtop, "./InlineMeasurements");
 	std::ostringstream inline_os;
@@ -199,7 +199,7 @@ namespace Chroma
 
 
   //! Writer
-  void write(XMLWriter& xml, const std::string& path, const HBControl& p) 
+  void write(XMLWriter& xml, const std::string& path, const HBControl& p)
   {
     push(xml, path);
 
@@ -215,7 +215,7 @@ namespace Chroma
 
   //--------------------------------------------------------------------------
   // Specialise
-  MCControl newMCHeader(const HBItrParams& update_params, 
+  MCControl newMCHeader(const HBItrParams& update_params,
 			const MCControl& mc_control,
 			unsigned long update_no)
   {
@@ -223,20 +223,20 @@ namespace Chroma
 
     // Copy old params
     MCControl p_new = mc_control;
-    
+
     // Get Current RNG Seed
     QDP::RNG::savern(p_new.rng_seed);
-   
+
     // Set the current traj number
     p_new.start_update_num = update_no;
-    
+
     // Reset the warmups
     p_new.n_warm_up_updates = 0;
-    
+
     // Set the num_updates_this_run
     unsigned long total = mc_control.n_production_updates;
 
-    if ( total < mc_control.n_updates_this_run + update_no ) { 
+    if ( total < mc_control.n_updates_this_run + update_no ) {
       p_new.n_updates_this_run = total - update_no;
     }
 
@@ -246,13 +246,25 @@ namespace Chroma
   }
 
 
+  void measDeriv(
+    const multi1d<LatticeColorMatrix>& u,
+    multi1d<LatticeColorMatrix>& f,
+    const LinearGaugeAction& S_g)
+  {
+    typedef multi1d<LatticeColorMatrix>  P;
+    typedef multi1d<LatticeColorMatrix>  Q;
+    Handle< GaugeState<P,Q> > state(S_g.createState(u));
+    S_g.deriv(f, state);
+  }
+
 
   // Specialise
-  void saveState(const HBItrParams& update_params, 
+  void saveState(const HBItrParams& update_params,
 		 MCControl& mc_control,
 		 unsigned long update_no,
 		 const std::string& inline_measurement_xml,
-		 const multi1d<LatticeColorMatrix>& u)
+		 const multi1d<LatticeColorMatrix>& u,
+		 const multi1d<LatticeColorMatrix>& deriv)
   {
     START_CODE();
 
@@ -261,11 +273,13 @@ namespace Chroma
     // Files
     std::ostringstream restart_data_filename;
     std::ostringstream restart_config_filename;
+    std::ostringstream deriv_filename;
 
     unsigned long save_num = update_no / mc_control.save_interval;
     restart_data_filename << mc_control.save_prefix << ".ini.xml" << save_num;
     restart_config_filename << mc_control.save_prefix << ".lime" << save_num;
-    
+    deriv_filename << mc_control.save_prefix << ".deriv.lime" << save_num;
+
     {
       HBControl hb;
       hb.hbitr_params = update_params;
@@ -300,14 +314,23 @@ namespace Chroma
       pop(config_xml);
 
       // Save the config
-      writeGauge(file_xml, 
+      writeGauge(file_xml,
 		 config_xml,
 		 u,
 		 restart_config_filename.str(),
 		 mc_new.save_volfmt,
-		 QDPIO_SERIAL);    
+		 QDPIO_SERIAL);
+
+      // Save the deriv
+      writeGauge(file_xml,
+		 config_xml,
+		 deriv,
+		 deriv_filename.str(),
+		 mc_new.save_volfmt,
+		 QDPIO_SERIAL);
+
     }
-    
+
     END_CODE();
   }
 
@@ -315,11 +338,11 @@ namespace Chroma
   //--------------------------------------------------------------------------
   void doMeas(XMLWriter& xml_out,
 	      multi1d<LatticeColorMatrix>& u,
-	      HBControl& hb_control, 
+	      HBControl& hb_control,
 	      bool warm_up_p,
 	      unsigned long cur_update,
 	      const multi1d< Handle< AbsInlineMeasurement > >& default_measurements,
-	      const multi1d< Handle<AbsInlineMeasurement> >& user_measurements) 
+	      const multi1d< Handle<AbsInlineMeasurement> >& user_measurements)
   {
     START_CODE();
 
@@ -341,33 +364,33 @@ namespace Chroma
     InlineDefaultGaugeField::reset();
     InlineDefaultGaugeField::set(u, gauge_xml);
 
-    // Measure inline observables 
+    // Measure inline observables
     push(xml_out, "InlineObservables");
 
     // Always measure defaults
-    for(int m=0; m < default_measurements.size(); m++) 
+    for(int m=0; m < default_measurements.size(); m++)
     {
-      // Caller writes elem rule 
+      // Caller writes elem rule
       AbsInlineMeasurement& the_meas = *(default_measurements[m]);
       push(xml_out, "elem");
       the_meas(cur_update, xml_out);
       pop(xml_out);
     }
-	
+
     // Only measure user measurements after warm up
-    if( ! warm_up_p ) 
+    if( ! warm_up_p )
     {
-      QDPIO::cout << "Doing " << user_measurements.size() 
+      QDPIO::cout << "Doing " << user_measurements.size()
 		  <<" user measurements" << std::endl;
-      for(int m=0; m < user_measurements.size(); m++) 
+      for(int m=0; m < user_measurements.size(); m++)
       {
 	AbsInlineMeasurement& the_meas = *(user_measurements[m]);
-	if( cur_update % the_meas.getFrequency() == 0 ) 
-	{ 
+	if( cur_update % the_meas.getFrequency() == 0 )
+	{
 	  // Caller writes elem rule
 	  push(xml_out, "elem");
 	  the_meas(cur_update, xml_out );
-	  pop(xml_out); 
+	  pop(xml_out);
 	}
       }
     }
@@ -375,10 +398,10 @@ namespace Chroma
 
     // Reset the default gauge field
     InlineDefaultGaugeField::reset();
-    
+
     END_CODE();
   }
-  
+
 
 
   //--------------------------------------------------------------------------
@@ -387,29 +410,29 @@ namespace Chroma
 		const LinearGaugeAction& S_g,
 		HBControl& hb_control,
 		const multi1d< Handle< AbsInlineMeasurement > >& default_measurements,
-		const multi1d< Handle<AbsInlineMeasurement> >& user_measurements) 
+		const multi1d< Handle<AbsInlineMeasurement> >& user_measurements)
   {
     START_CODE();
 
     // Set the update number
     unsigned long cur_update = 0;
-      
+
     // Compute how many updates to do
     unsigned long to_do = hb_control.mc_control.n_warm_up_updates;
-      
+
     QDPIO::cout << "WarmUp Control: About to do " << to_do << " updates" << std::endl;
 
     // XML Output
     push(xml_out, "WarmUpdates");
 
-    for(int i=0; i < to_do; i++) 
+    for(int i=0; i < to_do; i++)
     {
       push(xml_out, "elem"); // Caller writes elem rule
 
       push(xml_out, "Update");
       // Increase current update counter
       cur_update++;
-	
+
       // Log
       write(xml_out, "update_no", cur_update);
       write(xml_out, "WarmUpP", true);
@@ -426,27 +449,28 @@ namespace Chroma
     }
 
     pop(xml_out); // pop("WarmUpdates")
-    
+
     END_CODE();
   }
-  
+
 
   //--------------------------------------------------------------------------
   void doProd(XMLWriter& xml_out,
 	      multi1d<LatticeColorMatrix>& u,
+	      multi1d<LatticeColorMatrix>& deriv,
 	      const LinearGaugeAction& S_g,
-	      HBControl& hb_control, 
+	      HBControl& hb_control,
 	      const multi1d< Handle< AbsInlineMeasurement > >& default_measurements,
-	      const multi1d< Handle<AbsInlineMeasurement> >& user_measurements) 
+	      const multi1d< Handle<AbsInlineMeasurement> >& user_measurements)
   {
     START_CODE();
 
     // Set the update number
     unsigned long cur_update = hb_control.mc_control.start_update_num;
-      
+
     // Compute how many updates to do
     unsigned long total_updates = hb_control.mc_control.n_production_updates;
-      
+
     unsigned long to_do = 0;
     if ( total_updates > hb_control.mc_control.n_updates_this_run + cur_update +1 ) {
       to_do = hb_control.mc_control.n_updates_this_run;
@@ -454,20 +478,20 @@ namespace Chroma
     else {
       to_do = total_updates - cur_update ;
     }
-      
+
     QDPIO::cout << "MC Control: About to do " << to_do << " updates" << std::endl;
 
     // XML Output
     push(xml_out, "MCUpdates");
 
-    for(int i=0; i < to_do; i++) 
+    for(int i=0; i < to_do; i++)
     {
       push(xml_out, "elem"); // Caller writes elem rule
 
       push(xml_out, "Update");
       // Increase current update counter
       cur_update++;
-	
+
       // Decide if the next update is a warm up or not
       QDPIO::cout << "Doing Update: " << cur_update << " warm_up_p = " << false << std::endl;
 
@@ -483,11 +507,12 @@ namespace Chroma
 	     default_measurements, user_measurements);
 
       // Save if needed
-      if( cur_update % hb_control.mc_control.save_interval == 0 ) 
+      if( cur_update % hb_control.mc_control.save_interval == 0 )
       {
-	saveState(hb_control.hbitr_params, hb_control.mc_control, 
+          measDeriv(u, deriv, S_g);
+	saveState(hb_control.hbitr_params, hb_control.mc_control,
 		  cur_update,
-		  hb_control.inline_measurement_xml, u);
+		  hb_control.inline_measurement_xml, u, deriv);
       }
 
       pop(xml_out); // pop("Update");
@@ -495,16 +520,17 @@ namespace Chroma
     }
 
     pop(xml_out); // pop("MCUpdates")
-    
+
     END_CODE();
   }
-  
+
 
   //--------------------------------------------------------------------------
   void doHB(multi1d<LatticeColorMatrix>& u,
+	    multi1d<LatticeColorMatrix>& deriv,
 	    const LinearGaugeAction& S_g,
-	    HBControl& hb_control, 
-	    multi1d< Handle<AbsInlineMeasurement> >& user_measurements) 
+	    HBControl& hb_control,
+	    multi1d< Handle<AbsInlineMeasurement> >& user_measurements)
   {
     START_CODE();
 
@@ -517,11 +543,11 @@ namespace Chroma
     // It is a handle
     default_measurements[0] = new InlinePlaquetteEnv::InlineMeas(plaq_params);
 
-    try 
+    try
     {
       // Initialise the RNG
       QDP::RNG::setrn(hb_control.mc_control.rng_seed);
-      
+
       // If warmups are required, do them first
       if (hb_control.mc_control.n_warm_up_updates > 0)
       {
@@ -530,22 +556,22 @@ namespace Chroma
       }
 
       // Do the production updates
-      doProd(xml_out, u, S_g, hb_control, default_measurements, user_measurements);
+      doProd(xml_out, u, deriv, S_g, hb_control, default_measurements, user_measurements);
     }
-    catch( const std::string& e) { 
+    catch( const std::string& e) {
       QDPIO::cerr << "Caught Exception: " << e << std::endl;
       QDP_abort(1);
     }
 
     pop(xml_out);
-    
+
     END_CODE();
   }
-  
+
   bool linkageHack(void)
   {
     bool foo = true;
-    
+
     // Gauge actions
     foo &= GaugeActsEnv::registerAll();
 
@@ -563,13 +589,13 @@ using namespace Chroma;
 /*! \defgroup purgaug Heat-bath
  *  \ingroup main
  *
- * Main program for heat-bath generation of 
+ * Main program for heat-bath generation of
  */
 
-int main(int argc, char *argv[]) 
+int main(int argc, char *argv[])
 {
   Chroma::initialize(&argc, &argv);
-  
+
   START_CODE();
 
   // Chroma Init stuff -- Open DATA and XMLDAT
@@ -612,7 +638,7 @@ int main(int argc, char *argv[])
   {
     XMLReader file_xml;
     XMLReader config_xml;
-    
+
     gaugeStartup(file_xml, config_xml, u, hb_control.cfg);
 
     // Write out the config header
@@ -621,7 +647,11 @@ int main(int argc, char *argv[])
     write(xml_out, "config_xml", config_xml);
     pop(xml_out);
   }
-  
+
+  // Allocate the deriv field
+  multi1d<LatticeColorMatrix> deriv(Nd);
+  deriv.resize(Nd);
+
 
   // Create the gauge action
   // This code is limited to only rb sets and subsets.
@@ -636,10 +666,10 @@ int main(int argc, char *argv[])
 
     // Get the name of the gauge act
     std::string gaugeact_string;
-    try { 
+    try {
       read(gaugeact_reader, "/GaugeAction/Name", gaugeact_string);
     }
-    catch( const std::string& e) 
+    catch( const std::string& e)
     {
       QDPIO::cerr << "Error grepping the gaugeact name: " << e<<  std::endl;
       QDP_abort(1);
@@ -649,29 +679,29 @@ int main(int argc, char *argv[])
     typedef multi1d<LatticeColorMatrix>  P;
     typedef multi1d<LatticeColorMatrix>  Q;
 
-    GaugeAction<P,Q>* gaugeact = 
-      TheGaugeActFactory::Instance().createObject(gaugeact_string, 
-						  gaugeact_reader, 
+    GaugeAction<P,Q>* gaugeact =
+      TheGaugeActFactory::Instance().createObject(gaugeact_string,
+						  gaugeact_reader,
 						  "/GaugeAction");
     S_g = dynamic_cast<LinearGaugeAction*>(gaugeact);
   }
-  catch(std::bad_cast) 
+  catch(std::bad_cast)
   {
     QDPIO::cerr << "PURGAUG: caught cast error" << std::endl;
     QDP_abort(1);
   }
-  catch(std::bad_alloc) 
-  { 
+  catch(std::bad_alloc)
+  {
     // This might happen on any node, so report it
     std::cerr << "PURGAUG: caught bad memory allocation" << std::endl;
     QDP_abort(1);
   }
-  catch(const std::string& e) 
+  catch(const std::string& e)
   {
     QDPIO::cerr << "PURGAUG: Caught Exception: " << e << std::endl;
     QDP_abort(1);
   }
-  catch(std::exception& e) 
+  catch(std::exception& e)
   {
     QDPIO::cerr << "PURGAUG: Caught standard library exception: " << e.what() << std::endl;
     QDP_abort(1);
@@ -687,7 +717,7 @@ int main(int argc, char *argv[])
   // Get the measurements
   multi1d < Handle< AbsInlineMeasurement > > the_measurements;
 
-  try { 
+  try {
     std::istringstream Measurements_is(hb_control.inline_measurement_xml);
 
     XMLReader MeasXML(Measurements_is);
@@ -698,7 +728,7 @@ int main(int argc, char *argv[])
 
     read(MeasXML, "/InlineMeasurements", the_measurements);
   }
-  catch(const std::string& e) { 
+  catch(const std::string& e) {
     QDPIO::cerr << "Caugth exception while reading measurements: " << e << std::endl
 		<< std::flush;
 
@@ -707,33 +737,33 @@ int main(int argc, char *argv[])
 
   QDPIO::cout << "There are " << the_measurements.size() << " user measurements " << std::endl;
 
-  
+
   // Run
-  try 
+  try
   {
-    doHB(u, *S_g, hb_control, the_measurements);
-  } 
-  catch(std::bad_cast) 
+    doHB(u, deriv, *S_g, hb_control, the_measurements);
+  }
+  catch(std::bad_cast)
   {
     QDPIO::cerr << "PURGAUG: caught cast error" << std::endl;
     QDP_abort(1);
   }
-  catch(std::bad_alloc) 
-  { 
+  catch(std::bad_alloc)
+  {
     QDPIO::cerr << "PURGAUG: caught bad memory allocation" << std::endl;
     QDP_abort(1);
   }
-  catch(const std::string& e) 
-  { 
+  catch(const std::string& e)
+  {
     QDPIO::cerr << "PURGAUG: Caught std::string exception: " << e << std::endl;
     QDP_abort(1);
   }
-  catch(std::exception& e) 
+  catch(std::exception& e)
   {
     QDPIO::cerr << "PURGAUG: Caught standard library exception: " << e.what() << std::endl;
     QDP_abort(1);
   }
-  catch(...) 
+  catch(...)
   {
     QDPIO::cerr << "PURGAUG: Caught generic/unknown exception" << std::endl;
     QDP_abort(1);
